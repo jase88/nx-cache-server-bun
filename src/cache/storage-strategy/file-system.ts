@@ -9,8 +9,9 @@ export class FileSystemStrategy implements CacheStorageStrategy {
     return join(this.cacheDir, hash);
   }
 
+  // Unique per upload so concurrent PUTs of the same hash never interleave writes into one file.
   private getTempPath(hash: string) {
-    return join(this.cacheDir, `${hash}.tmp`);
+    return join(this.cacheDir, `${hash}.${crypto.randomUUID()}.tmp`);
   }
 
   async exists(hash: string): Promise<boolean> {

@@ -148,6 +148,7 @@ export S3_ENDPOINT="http://localhost:9000"
     - `409` if the entry already exists (no overwrites)
     - `400` if `Content-Length` is missing/invalid or the hash is invalid
     - `403` when the token can’t write
+    - `413` when the upload exceeds `MAX_UPLOAD_BYTES`
 
 ### Admin endpoints
 

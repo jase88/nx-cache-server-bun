@@ -32,8 +32,10 @@ export class S3Strategy implements CacheStorageStrategy {
       }
       await writer.end();
     } catch (error) {
+      // end(error) aborts the multipart upload instead of committing a partial object,
+      // which would poison the cache entry forever (writes reject with 409 once it exists).
       try {
-        await writer.end();
+        await writer.end(error instanceof Error ? error : new Error(String(error)));
       } catch {}
       throw error;
     }

@@ -14,11 +14,17 @@ import { isValidHash } from './cache/is-valid-hash';
 const ADMIN_TOKEN = Bun.env.ADMIN_TOKEN;
 const PORT = Number(Bun.env.PORT ?? '3000');
 const TOKENS_DB_PATH = Bun.env.TOKENS_DB_PATH;
+const MAX_UPLOAD_BYTES = Number(Bun.env.MAX_UPLOAD_BYTES ?? '524288000');
 const storage = createCacheStorage(Bun.env);
 const tokenStorage = new TokenStorage(TOKENS_DB_PATH);
 
 if (isNaN(PORT) || PORT <= 0 || PORT >= 65536) {
   logger.error('Error: PORT environment variable must be a valid port number.');
+  process.exit(1);
+}
+
+if (!Number.isSafeInteger(MAX_UPLOAD_BYTES) || MAX_UPLOAD_BYTES <= 0) {
+  logger.error('Error: MAX_UPLOAD_BYTES environment variable must be a positive integer.');
   process.exit(1);
 }
 
@@ -69,7 +75,13 @@ const server = Bun.serve({
         const tokenPermission = getTokenPermission(headers);
         const cacheFile = getCacheFile(params.hash);
 
-        return writeCache(cacheFile, tokenPermission, body, headers.get('Content-Length') ?? '');
+        return writeCache(
+          cacheFile,
+          tokenPermission,
+          body,
+          headers.get('Content-Length') ?? '',
+          MAX_UPLOAD_BYTES,
+        );
       },
     },
     '/v1/admin/tokens/:token': {

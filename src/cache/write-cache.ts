@@ -4,6 +4,7 @@ import {
   conflictError,
   internalServerError,
   okResponse,
+  payloadTooLarge,
 } from '../responses';
 import { CacheFile } from './cache-file.interface';
 import { TokenPermission } from '../token/token-interfaces';
@@ -31,6 +32,7 @@ export async function writeCache(
   tokenPermission: TokenPermission | null,
   body: ReadableStream<Uint8Array> | Blob | null,
   headerContentLength: string,
+  maxUploadBytes: number,
 ) {
   const canWrite = tokenPermission === 'full';
 
@@ -55,6 +57,12 @@ export async function writeCache(
   const sourceStream = toReadableStream(body);
   if (!expectedLength || !sourceStream) {
     return badRequest('Invalid Content-Length header');
+  }
+
+  // The counted stream below rejects any body larger than expectedLength,
+  // so capping the declared length is enough to enforce the upload limit.
+  if (expectedLength > maxUploadBytes) {
+    return payloadTooLarge(`Upload exceeds the maximum allowed size of ${maxUploadBytes} bytes`);
   }
 
   let total = 0;
