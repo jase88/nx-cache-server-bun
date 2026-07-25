@@ -9,6 +9,9 @@ import {
 import { CacheFile } from './cache-file.interface';
 import { TokenPermission } from '../token/token-interfaces';
 import { logger } from '../logger';
+import { CacheEntryExistsError } from './cache-entry-exists-error';
+
+const ALREADY_EXISTS_MESSAGE = 'Cannot override an existing record';
 
 const validateContentLengthHeader = (headerContentLength: string) => {
   const contentLength = Number(headerContentLength);
@@ -46,7 +49,7 @@ export async function writeCache(
 
   try {
     if (await cacheFile.exists()) {
-      return conflictError('Cannot override an existing record');
+      return conflictError(ALREADY_EXISTS_MESSAGE);
     }
   } catch (error) {
     logger.error(error);
@@ -96,6 +99,11 @@ export async function writeCache(
     await cacheFile.writeStream(countedStream);
     return okResponse({ message: null });
   } catch (error) {
+    // The exists() check above is not atomic with the write, so a racing PUT of the
+    // same hash can only be detected here, at commit time.
+    if (error instanceof CacheEntryExistsError) {
+      return conflictError(ALREADY_EXISTS_MESSAGE);
+    }
     if (
       error instanceof ContentLengthExceededError ||
       error instanceof ContentLengthMismatchError

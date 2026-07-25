@@ -20,6 +20,12 @@ export class TokenStorage {
   readonly #db: Database;
 
   constructor(dbPath: string = './data/nx-cache-server-tokens.sqlite') {
+    // bun:sqlite treats '' as a private temporary database: writes succeed and reads work,
+    // so a misconfigured path looks healthy while every token vanishes on restart.
+    if (dbPath.trim() === '') {
+      throw new Error('TokenStorage requires a non-empty database path');
+    }
+
     mkdirSync(dirname(dbPath), { recursive: true });
 
     this.#db = new Database(dbPath, { create: true, strict: true });

@@ -13,6 +13,12 @@ const makeDbPath = async () => {
 };
 
 describe('TokenStorage', () => {
+  // An empty path makes bun:sqlite open a throwaway temp db, so tokens would silently
+  // disappear on restart while every read and write appears to succeed.
+  it.each(['', '   '])('rejects the empty database path %p', (dbPath) => {
+    expect(() => new TokenStorage(dbPath)).toThrow('requires a non-empty database path');
+  });
+
   it('creates and uses the sqlite db at the provided path', async () => {
     const dbPath = await makeDbPath();
 

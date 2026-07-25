@@ -1,6 +1,7 @@
 import { join } from 'node:path';
 import { CacheStorageStrategy } from './storage-strategy.interface';
-import { mkdir, rename, rm } from 'node:fs/promises';
+import { link, mkdir, rm } from 'node:fs/promises';
+import { CacheEntryExistsError } from '../cache-entry-exists-error';
 
 export class FileSystemStrategy implements CacheStorageStrategy {
   constructor(public readonly cacheDir: string) {}
@@ -41,14 +42,31 @@ export class FileSystemStrategy implements CacheStorageStrategy {
         writer.write(chunk);
       }
       await writer.end();
-      await rename(tempPath, finalPath);
+      await this.commit(tempPath, finalPath);
     } catch (error) {
       try {
         await writer.end();
       } catch {}
+      throw error;
+    } finally {
+      // The temp name is always disposable: on success commit() created a second
+      // hard link to the same inode, on failure the partial upload must not linger.
       try {
         await rm(tempPath, { force: true });
       } catch {}
+    }
+  }
+
+  // link() fails with EEXIST rather than clobbering, unlike rename(). That keeps the
+  // "no overwrites" guarantee intact when concurrent PUTs of one hash both pass the
+  // exists() pre-check — the loser gets a 409 instead of silently replacing the entry.
+  private async commit(tempPath: string, finalPath: string) {
+    try {
+      await link(tempPath, finalPath);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'EEXIST') {
+        throw new CacheEntryExistsError();
+      }
       throw error;
     }
   }

@@ -1,6 +1,7 @@
 import { describe, expect, it, mock } from 'bun:test';
 import { writeCache } from './write-cache';
 import { CacheFile } from './cache-file.interface';
+import { CacheEntryExistsError } from './cache-entry-exists-error';
 
 const logger = { error: mock() };
 mock.module('../logger', () => ({ logger }));
@@ -165,6 +166,19 @@ describe('writeCache', () => {
     expect(cacheFile.writeStream).toHaveBeenCalled();
     expect(response.status).toBe(200);
     expect(await response.text()).toBe('');
+  });
+
+  it('returns 409 when a racing write commits the same hash first', async () => {
+    const cacheFile = makeCacheFile();
+    cacheFile.exists.mockResolvedValue(false);
+    cacheFile.writeStream.mockRejectedValue(new CacheEntryExistsError());
+
+    const body = createStream('payload');
+    const response = await writeCache(cacheFile, 'full', body, '7', maxUploadBytes);
+
+    expect(response.status).toBe(409);
+    expect(await response.text()).toBe('Cannot override an existing record');
+    expect(logger.error).not.toHaveBeenCalledWith(expect.any(CacheEntryExistsError));
   });
 
   it('returns 500 when write fails', async () => {

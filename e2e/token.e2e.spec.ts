@@ -6,7 +6,8 @@ import { tmpdir } from 'node:os';
 import { TokenInfo, TokenRecord } from '../src/token/token-interfaces';
 
 let baseUrl: string;
-const adminToken = Bun.env.ADMIN_TOKEN ?? 'admin-token';
+// Must satisfy the server's minimum admin token length, or startup exits the test run.
+const adminToken = Bun.env.ADMIN_TOKEN ?? `e2e-admin-token-${randomUUID()}`;
 
 mock.module('../src/logger', () => ({ logger: console }));
 
