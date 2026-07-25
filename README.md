@@ -41,9 +41,9 @@ curl -sS -X POST \
   -d '{"id":"CI","permission":"full"}'
 ```
 
-The response body contains the generated token value.
+The response body contains the generated token value. **Store it now** — only a SHA-256 hash is persisted, so the value cannot be retrieved later.
 
-List tokens (values are **masked**):
+List tokens (ids and permissions only, values are never stored):
 
 ```sh
 curl -sS \
@@ -51,12 +51,12 @@ curl -sS \
   "http://localhost:3000/v1/admin/tokens"
 ```
 
-Delete a token:
+Delete a token by id:
 
 ```sh
 curl -sS -X DELETE \
   -H "Authorization: Bearer change-me" \
-  "http://localhost:3000/v1/admin/tokens/<token-value>"
+  "http://localhost:3000/v1/admin/tokens/<token-id>"
 ```
 
 ## Configure Nx
@@ -158,10 +158,15 @@ All admin endpoints require:
 
 Endpoints:
 
-- `GET /v1/admin/tokens` – list tokens (masked)
+- `GET /v1/admin/tokens` – list tokens (`id` and `permission`; token values are stored only as SHA-256 hashes)
 - `POST /v1/admin/tokens` – create a token
   - body: `{ "id": string, "permission": "readonly" | "full" }`
-- `DELETE /v1/admin/tokens/:token` – delete by token value
+  - the response contains the token value — the only time it is shown
+- `DELETE /v1/admin/tokens/:id` – delete by token id
+
+### Other endpoints
+
+- `GET /health` – unauthenticated liveness probe, returns `200 ok` (used by the Docker `HEALTHCHECK`)
 
 ## Development
 

@@ -10,6 +10,7 @@ import { listTokens } from './token/list-tokens';
 import { logger } from './logger';
 import { internalServerError, notFoundError } from './responses';
 import { isValidHash } from './cache/is-valid-hash';
+import { timingSafeEqual } from 'node:crypto';
 
 const ADMIN_TOKEN = Bun.env.ADMIN_TOKEN;
 const PORT = Number(Bun.env.PORT ?? '3000');
@@ -41,7 +42,10 @@ const getCacheFile = (hash: string): CacheFile => ({
   writeStream: (stream: ReadableStream<Uint8Array>) => storage.writeStream(hash, stream),
 });
 
-const isAdmin = (token: string) => token === Bun.env.ADMIN_TOKEN;
+// Compare SHA-256 digests so the comparison is constant-time regardless of token length.
+const sha256 = (value: string) => new Bun.CryptoHasher('sha256').update(value).digest();
+const adminTokenDigest = sha256(ADMIN_TOKEN);
+const isAdmin = (token: string) => timingSafeEqual(sha256(token), adminTokenDigest);
 
 function getAuthToken(headers: Request['headers']): string {
   const header = headers.get('Authorization');
@@ -53,12 +57,15 @@ function getAuthToken(headers: Request['headers']): string {
   return (m[1] ?? '').trim();
 }
 
-const getTokenPermission = (headers: Headers): TokenPermission => {
+const getTokenPermission = (headers: Headers): TokenPermission | null => {
   const tokenValue = getAuthToken(headers);
+  if (!tokenValue) {
+    return null;
+  }
   if (isAdmin(tokenValue)) {
     return 'full';
   }
-  return tokenValue ? tokenStorage.findToken(tokenValue)?.permission : null;
+  return tokenStorage.findToken(tokenValue)?.permission ?? null;
 };
 
 const server = Bun.serve({
@@ -84,11 +91,13 @@ const server = Bun.serve({
         );
       },
     },
-    '/v1/admin/tokens/:token': {
+    '/health': {
+      GET: () => new Response('ok', { headers: { 'Content-Type': 'text/plain' } }),
+    },
+    '/v1/admin/tokens/:id': {
       DELETE: ({ params, headers }) => {
         const hasAdminRights = isAdmin(getAuthToken(headers));
-        const tokenToDelete = params.token;
-        return deleteToken(hasAdminRights, tokenStorage, tokenToDelete);
+        return deleteToken(hasAdminRights, tokenStorage, params.id);
       },
     },
     '/v1/admin/tokens': {

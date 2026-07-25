@@ -18,7 +18,7 @@ const validateContentLengthHeader = (headerContentLength: string) => {
 
 const toReadableStream = (
   body: ReadableStream<Uint8Array> | Blob | null,
-): ReadableStream<Uint8Array<ArrayBufferLike>> => {
+): ReadableStream<Uint8Array<ArrayBufferLike>> | null => {
   if (body instanceof ReadableStream) return body;
   if (body instanceof Blob) return body.stream();
   return null;

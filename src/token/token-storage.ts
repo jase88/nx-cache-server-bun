@@ -1,16 +1,20 @@
 import { Database, SQLiteError } from 'bun:sqlite';
-import { TokenRecord } from './token-interfaces';
+import { TokenInfo, TokenRecord } from './token-interfaces';
 import { logger } from '../logger';
-import { maskToken } from './mask-token';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 
 export type DatabaseOperation<DatabaseError> =
-  | { result: true; error: null }
+  | { result: boolean; error: null }
   | { result: false; error: DatabaseError };
 
 type UnknownError = 'unknownError';
 type AddTokenError = 'tokenIdAlreadyExists' | 'tokenValueAlreadyExists' | UnknownError;
+
+// Tokens are 256-bit random values, so an unsalted fast hash is safe here;
+// hashing keeps a leaked database from exposing usable tokens.
+export const hashTokenValue = (value: string): string =>
+  new Bun.CryptoHasher('sha256').update(value).digest('hex');
 
 export class TokenStorage {
   readonly #db: Database;
@@ -23,7 +27,7 @@ export class TokenStorage {
     this.#db.run(`
       CREATE TABLE IF NOT EXISTS tokens (
         id TEXT NOT NULL UNIQUE,
-        value TEXT PRIMARY KEY,
+        value_hash TEXT PRIMARY KEY,
         permission TEXT NOT NULL CHECK (permission IN ('readonly', 'full'))
       );
     `);
@@ -36,7 +40,7 @@ export class TokenStorage {
       if (message.includes('tokens.id')) {
         error = 'tokenIdAlreadyExists';
       }
-      if (message.includes('tokens.value')) {
+      if (message.includes('tokens.value_hash')) {
         error = 'tokenValueAlreadyExists';
       }
     }
@@ -45,11 +49,11 @@ export class TokenStorage {
 
   addToken({ id, value, permission }: TokenRecord): DatabaseOperation<AddTokenError> {
     const insertStatement = this.#db.query(
-      'INSERT INTO tokens (id, value, permission) VALUES ($id, $value, $permission)',
+      'INSERT INTO tokens (id, value_hash, permission) VALUES ($id, $valueHash, $permission)',
     );
 
     try {
-      insertStatement.run({ id, value, permission });
+      insertStatement.run({ id, valueHash: hashTokenValue(value), permission });
       return { result: true, error: null };
     } catch (exception: unknown) {
       logger.error(exception);
@@ -57,11 +61,11 @@ export class TokenStorage {
     }
   }
 
-  removeToken(value: string): DatabaseOperation<UnknownError> {
-    const deleteStatement = this.#db.query('DELETE FROM tokens WHERE value = $value');
+  removeTokenById(id: string): DatabaseOperation<UnknownError> {
+    const deleteStatement = this.#db.query('DELETE FROM tokens WHERE id = $id');
 
     try {
-      const deleted = deleteStatement.run({ value });
+      const deleted = deleteStatement.run({ id });
       return { result: deleted.changes > 0, error: null };
     } catch (error) {
       logger.error(error);
@@ -69,31 +73,26 @@ export class TokenStorage {
     }
   }
 
-  listTokens(): TokenRecord[] {
-    const selectStatement = this.#db.query<TokenRecord, Record<string, never>>(
-      'SELECT id, value, permission FROM tokens ORDER BY id ASC',
+  listTokens(): TokenInfo[] {
+    const selectStatement = this.#db.query<TokenInfo, []>(
+      'SELECT id, permission FROM tokens ORDER BY id ASC',
     );
 
     try {
-      const tokenRecords = selectStatement.all({}) ?? [];
-      return tokenRecords.map(({ id, value, permission }) => ({
-        id,
-        permission,
-        value: maskToken(value, 1, 1),
-      }));
+      return selectStatement.all() ?? [];
     } catch (error) {
       logger.error(error);
       return [];
     }
   }
 
-  findToken(value: string): TokenRecord | null {
-    const selectStatement = this.#db.query<TokenRecord, Pick<TokenRecord, 'value'>>(
-      'SELECT id, value, permission FROM tokens WHERE value = $value LIMIT 1',
+  findToken(value: string): TokenInfo | null {
+    const selectStatement = this.#db.query<TokenInfo, { valueHash: string }>(
+      'SELECT id, permission FROM tokens WHERE value_hash = $valueHash LIMIT 1',
     );
 
     try {
-      return selectStatement.get({ value }) ?? null;
+      return selectStatement.get({ valueHash: hashTokenValue(value) }) ?? null;
     } catch (error) {
       logger.error(error);
       return null;

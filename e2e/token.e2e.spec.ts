@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
+import { TokenInfo, TokenRecord } from '../src/token/token-interfaces';
 
 let baseUrl: string;
 const adminToken = Bun.env.ADMIN_TOKEN ?? 'admin-token';
@@ -20,17 +21,17 @@ const requestWithAuth = (path: string, init?: RequestInit) => {
 describe('token management e2e', () => {
   beforeAll(async () => {
     const tmpBase = join(tmpdir(), `nx-cache-e2e-${randomUUID()}`);
-    Bun.env.CACHE_DIR = tmpBase;
+    await fs.mkdir(tmpBase, { recursive: true });
+    Bun.env.CACHE_DIR = join(tmpBase, 'cache');
+    Bun.env.TOKENS_DB_PATH = join(tmpBase, 'tokens.sqlite');
     Bun.env.ADMIN_TOKEN = adminToken;
     Bun.env.PORT = '4010';
-
-    await fs.rm('nx-cache-server-tokens.sqlite', { force: true });
 
     await import('../src/main');
     baseUrl = `http://localhost:4010`;
   });
 
-  it('lists empty, adds token, lists with token, deletes, and lists empty again', async () => {
+  it('lists empty, adds token, lists it, deletes by id, and lists empty again', async () => {
     // Initial list should be empty
     const listEmpty = await requestWithAuth('/v1/admin/tokens');
     expect(listEmpty.status).toBe(200);
@@ -48,24 +49,25 @@ describe('token management e2e', () => {
       body: JSON.stringify({ id: tokenId, permission: 'readonly' }),
     });
     expect(addRes.status).toBe(200);
-    const added = await addRes.json();
+    const added = (await addRes.json()) as TokenRecord;
     expect(added.id).toBe(tokenId);
     expect(added.permission).toBe('readonly');
     expect(typeof added.value).toBe('string');
 
-    const tokenValue = added.value as string;
+    // The created token authenticates cache reads
+    const cacheRes = await fetch(`${baseUrl}/v1/cache/e2e-missing-hash`, {
+      headers: { Authorization: `Bearer ${added.value}` },
+    });
+    expect(cacheRes.status).toBe(404);
 
-    // List should contain the masked token
+    // List contains id and permission, but never a token value
     const listAfterAdd = await requestWithAuth('/v1/admin/tokens');
     expect(listAfterAdd.status).toBe(200);
-    const afterAdd = await listAfterAdd.json();
-    expect(afterAdd.tokens).toHaveLength(1);
-    expect(afterAdd.tokens[0].id).toBe(tokenId);
-    expect(afterAdd.tokens[0].permission).toBe('readonly');
-    expect(afterAdd.tokens[0].value.length).toBe(tokenValue.length);
+    const afterAdd = (await listAfterAdd.json()) as { tokens: TokenInfo[] };
+    expect(afterAdd.tokens).toEqual([{ id: tokenId, permission: 'readonly' }]);
 
-    // Delete token using the real token value
-    const delRes = await requestWithAuth(`/v1/admin/tokens/${encodeURIComponent(tokenValue)}`, {
+    // Delete token by id
+    const delRes = await requestWithAuth(`/v1/admin/tokens/${encodeURIComponent(tokenId)}`, {
       method: 'DELETE',
     });
     expect(delRes.status).toBe(204);

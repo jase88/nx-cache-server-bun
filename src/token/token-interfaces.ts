@@ -5,3 +5,9 @@ export interface TokenRecord {
   value: string;
   permission: TokenPermission;
 }
+
+/** What the store can return about a token — the plaintext value is never persisted. */
+export interface TokenInfo {
+  id: string;
+  permission: TokenPermission;
+}
